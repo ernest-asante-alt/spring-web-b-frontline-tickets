@@ -33,9 +33,9 @@ public class TicketClaimRepository {
         return claimId == null ? Optional.empty() : Optional.ofNullable(store.get(claimId));
     }
 
-    public long countByTicketTypeId(Long ticketTypeId) {
+    public long countByEventIdAndTicketTypeId(Long eventId, Long ticketTypeId) {
         return store.values().stream()
-                .filter(c -> c.getTicketTypeId().equals(ticketTypeId))
+                .filter(c -> c.getEventId().equals(eventId) && c.getTicketTypeId().equals(ticketTypeId))
                 .count();
     }
 
@@ -58,7 +58,11 @@ public class TicketClaimRepository {
                 claim.getClaimedAt()
         );
         store.put(id, saved);
-        claimsByIdempotencyKey.put(saved.getIdempotencyKey(), id);
+        Long existingId = claimsByIdempotencyKey.putIfAbsent(saved.getIdempotencyKey(), id);
+        if (existingId != null && !existingId.equals(id)) {
+            store.remove(id);
+            throw new IllegalStateException("Duplicate idempotency key: " + saved.getIdempotencyKey());
+        }
         return saved;
     }
 }

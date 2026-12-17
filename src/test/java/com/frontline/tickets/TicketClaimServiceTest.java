@@ -5,6 +5,7 @@ import com.frontline.tickets.dto.EventAvailabilityResponse;
 import com.frontline.tickets.exception.BadRequestException;
 import com.frontline.tickets.exception.ConflictException;
 import com.frontline.tickets.exception.NotFoundException;
+import com.frontline.tickets.model.TicketClaim;
 import com.frontline.tickets.model.TicketType;
 import com.frontline.tickets.repository.EventRepository;
 import com.frontline.tickets.repository.TicketClaimRepository;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -109,5 +111,18 @@ class TicketClaimServiceTest {
         assertFalse(availability.soldOut());
         assertEquals(1, availability.ticketTypes().size());
         assertEquals(3, availability.ticketTypes().getFirst().remaining());
+    }
+
+    @Test
+    void repositoryRejectsDuplicateIdempotencyKeyWithoutLeakingClaim() {
+        claimRepository.save(new TicketClaim(
+                null, null, 1L, 2L, "Early bird", new BigDecimal("100.00"),
+                "Ama Mensah", "ama@example.com", "dup-key", Instant.now()));
+
+        assertThrows(IllegalStateException.class, () -> claimRepository.save(new TicketClaim(
+                null, null, 1L, 2L, "Early bird", new BigDecimal("100.00"),
+                "Kwame Boateng", "kwame@example.com", "dup-key", Instant.now())));
+
+        assertEquals(1, claimRepository.findByEventId(1L).size());
     }
 }

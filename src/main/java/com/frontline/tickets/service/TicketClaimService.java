@@ -47,10 +47,10 @@ public class TicketClaimService {
         String buyerName = request.buyerName().trim();
         String buyerEmail = request.buyerEmail().trim();
 
-        TicketType ticketType = findTicketType(eventId, request.ticketTypeId());
-
-        // Synchronize check-and-save so retries and concurrent buyers for the last seat never double-issue.
+        // Synchronize lookup, idempotency check, capacity check, and save as one atomic unit.
         synchronized (claimLock) {
+            TicketType ticketType = findTicketType(eventId, request.ticketTypeId());
+
             Optional<TicketClaim> existing = claims.findByIdempotencyKey(normalizedKey);
             if (existing.isPresent()) {
                 TicketClaim previous = existing.get();
@@ -61,7 +61,7 @@ public class TicketClaimService {
                 return new ClaimOutcome(toResponse(previous), true);
             }
 
-            long issuedCount = claims.countByTicketTypeId(ticketType.getId());
+            long issuedCount = claims.countByEventIdAndTicketTypeId(eventId, ticketType.getId());
             if (issuedCount >= ticketType.getCapacity()) {
                 throw new ConflictException(
                         "Ticket type '" + ticketType.getName() + "' for event " + eventId + " is sold out");
@@ -104,7 +104,7 @@ public class TicketClaimService {
 
         List<TicketTypeAvailability> typeSummaries = types.stream()
                 .map(t -> {
-                    long claimed = claims.countByTicketTypeId(t.getId());
+                    long claimed = claims.countByEventIdAndTicketTypeId(eventId, t.getId());
                     long remaining = Math.max(0, t.getCapacity() - claimed);
                     return new TicketTypeAvailability(
                             t.getId(),
