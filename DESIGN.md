@@ -124,11 +124,11 @@ Inside the **service layer**, here is the exact flow:
 
 1. **Validate inputs & check resources:**  
    Spring validates the request body and header (`400` if invalid). The service verifies the event exists and that the requested `ticketTypeId` belongs to that event (`404` if not).
-2. **Check the idempotency store (inside a per-ticket-type lock so concurrent requests cannot race):**
+2. **Check the idempotency store (inside a synchronized service-layer block so retries and concurrent requests cannot race):**
    - **Case A — Key has NOT been seen before:**
      1. Count existing claims for this `ticketTypeId`.
      2. If `claimedCount >= capacity`, do **not** save a claim or lock the key — throw a `409 Conflict` ("sold out").
-     3. Otherwise, save the new `TicketClaim` and record `idempotencyKey -> (requestFingerprint, claimId)`.
+     3. Otherwise, save the new `TicketClaim` and index `idempotencyKey -> claimId`.
      4. Return `201 Created` with the `Location` header and the new claim.
    - **Case B — Key HAS been seen before, and the request matches:**  
      *(Same `eventId`, `ticketTypeId`, `buyerName`, and `buyerEmail`.)*
@@ -144,7 +144,7 @@ Inside the **service layer**, here is the exact flow:
 ### Why this approach?
 - **Fits the current architecture and scales to a database:** Works cleanly with the starter's in-memory repositories and transfers directly to a SQL `UNIQUE` constraint later.
 - **Only successful claims are recorded as idempotent outcomes:** A temporary validation mistake (`400`) or sold-out error (`409`) never permanently burns the client's key.
-- **Thread-safe:** Synchronizing the check-and-insert per ticket type ensures two simultaneous requests for the very last seat never oversell.
+- **Thread-safe:** Synchronizing the check-and-insert block in the service layer ensures two simultaneous requests for the last seat—or two simultaneous retries with the same key—never oversell or double-issue.
 
 ---
 
